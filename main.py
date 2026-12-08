@@ -4,6 +4,10 @@ from datetime import datetime, date
 from telebot import types
 from config import BOT_TOKEN
 from database import init_db, get_user_deadlines, add_deadline
+from ai_helper import review_code
+
+ALLOWED_EXTENSIONS = (".py", ".cpp", ".c", ".txt")
+MAX_FILE_SIZE_BYTES = 100 * 1024
 
 # Подключаем бота с помощью токена
 bot = telebot.TeleBot(BOT_TOKEN)
@@ -43,6 +47,53 @@ def send_welcome(message):
         welcome_text,
         reply_markup=get_main_menu()
     )
+
+@bot.message_handler(content_types=['document'])
+def handle_code_document(message):
+    doc = message.document
+    file_name = doc.file_name or ""
+
+    if not file_name.lower().endswith(ALLOWED_EXTENSIONS):
+        bot.send_message(
+            message.chat.id,
+            "⚠️ Неподдерживаемый формат файла. Отправь код в формате .py, .cpp, .c или .txt."
+        )
+        return
+
+    if doc.file_size and doc.file_size > MAX_FILE_SIZE_BYTES:
+        bot.send_message(
+            message.chat.id,
+            "⚠️ Файл слишком большой (максимум 100 КБ). Отправь один файл лабораторной работы."
+        )
+        return
+
+    status_msg = bot.send_message(
+        message.chat.id,
+        f"⏳ Анализирую файл «{file_name}»... Это займет несколько секунд."
+    )
+
+    try:
+        file_info = bot.get_file(doc.file_id)
+        downloaded_bytes = bot.download_file(file_info.file_path)
+        code_text = downloaded_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        bot.edit_message_text(
+            "⚠️ Не удалось прочитать файл как текст UTF-8. Проверь кодировку файла.",
+            message.chat.id,
+            status_msg.message_id
+        )
+        return
+    except Exception as error:
+        bot.edit_message_text(
+            f"⚠️ Ошибка загрузки файла из Telegram: {error}",
+            message.chat.id,
+            status_msg.message_id
+        )
+        return
+
+    review_result = review_code(code_text, file_name)
+    bot.delete_message(message.chat.id, status_msg.message_id)
+    send_long_message(message.chat.id, f"📝 Код-ревью файла «{file_name}»:\n\n{review_result}")
 
 def send_long_message(chat_id, text, chunk_size=4000):
     for start in range(0, len(text), chunk_size):
