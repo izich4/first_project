@@ -194,6 +194,29 @@ def list_deadlines(message):
 
     bot.send_message(message.chat.id, text, reply_markup=inline_markup)
 
+# Обработчик нажатия на Inline-кнопку «✅ Выполнить»
+@bot.callback_query_handler(func=lambda call: call.data.startswith("done_"))
+def handle_complete_deadline(call):
+    task_id = int(call.data.split("_")[1])
+    delete_deadline(task_id, call.from_user.id)
+
+    bot.answer_callback_query(call.id, "Задача отмечена как выполненная! 🎉")
+
+    text, inline_markup = format_deadlines_list(call.from_user.id)
+    if not text:
+        bot.edit_message_text(
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            text="🎉 Все дедлайны закрыты! Список задач пуст."
+        )
+    else:
+        bot.edit_message_text(
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            text=text,
+            reply_markup=inline_markup
+        )
+
 # Обработчик любого другого текста
 @bot.message_handler(content_types=['text'])
 def handle_unknown_text(message):
