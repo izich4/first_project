@@ -1,6 +1,7 @@
 from datetime import date
 from keyboards import get_main_menu, get_chat_menu, get_clear_confirm_markup
 from utils import get_today_str, parse_date, get_deadline_status
+from database import count_user_deadlines, clear_user_deadlines
 import telebot
 from telebot import types
 
@@ -110,6 +111,37 @@ def send_help(message):
     )
     bot.send_message(message.chat.id, help_text, reply_markup=get_main_menu())
 
+# Статистика по дедлайнам и дневному лимиту чата
+@bot.message_handler(commands=["stats"])
+def send_stats(message):
+    user_id = message.from_user.id
+    deadlines = get_user_deadlines(user_id)
+    total = count_user_deadlines(user_id)
+    today = date.today()
+
+    overdue = 0
+    urgent = 0
+    for _, _, _, due_date_str in deadlines:
+        parsed = parse_date(due_date_str)
+        if parsed is None:
+            continue
+        days_left = (parsed - today).days
+        if days_left < 0:
+            overdue += 1
+        elif days_left <= 2:
+            urgent += 1
+
+    used_chat = get_daily_chat_count(user_id, get_today_str())
+    remaining_chat = max(0, DAILY_CHAT_LIMIT - used_chat)
+
+    stats_text = (
+        "📊 Твоя статистика в StudyPulse:\n\n"
+        f"📋 Всего активных дедлайнов: {total}\n"
+        f"🔴 Срочных (до 2 дней): {urgent}\n"
+        f"⚫ Просроченных: {overdue}\n"
+        f"💬 Осталось запросов в ИИ-чате сегодня: {remaining_chat} из {DAILY_CHAT_LIMIT}"
+    )
+    bot.send_message(message.chat.id, stats_text, reply_markup=get_main_menu())
 
 # Шаг 1: Начало диалога и запрос названия предмета
 @bot.message_handler(func=lambda message: message.text == "➕ Добавить дедлайн")
