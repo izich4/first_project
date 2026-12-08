@@ -111,6 +111,17 @@ def send_help(message):
     )
     bot.send_message(message.chat.id, help_text, reply_markup=get_main_menu())
 
+# Быстрая проверка дневного лимита ИИ-чата
+@bot.message_handler(commands=["limit"])
+def check_chat_limit(message):
+    used = get_daily_chat_count(message.from_user.id, get_today_str())
+    remaining = max(0, DAILY_CHAT_LIMIT - used)
+    bot.send_message(
+        message.chat.id,
+        f"💬 Осталось запросов в чате с ИИ на сегодня: {remaining} из {DAILY_CHAT_LIMIT}.",
+        reply_markup=get_main_menu()
+    )
+
 # Статистика по дедлайнам и дневному лимиту чата
 @bot.message_handler(commands=["stats"])
 def send_stats(message):
