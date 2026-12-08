@@ -44,6 +44,10 @@ def send_welcome(message):
         reply_markup=get_main_menu()
     )
 
+def send_long_message(chat_id, text, chunk_size=4000):
+    for start in range(0, len(text), chunk_size):
+        bot.send_message(chat_id, text[start:start + chunk_size])
+
 # Обработчик команды /help и кнопки «ℹ️ Помощь»
 @bot.message_handler(commands=['help'])
 @bot.message_handler(func=lambda message: message.text == "ℹ️ Помощь")
