@@ -83,3 +83,25 @@ def increment_daily_chat_count(user_id, usage_date):
             DO UPDATE SET request_count = request_count + 1
         """, (user_id, usage_date))
         conn.commit()
+
+
+# Подсчет общего числа активных дедлайнов пользователя
+def count_user_deadlines(user_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT COUNT(*) FROM deadlines WHERE user_id = ?",
+            (user_id,)
+        )
+        return cursor.fetchone()[0]
+
+
+# Полная очистка всех дедлайнов пользователя
+def clear_user_deadlines(user_id):
+    with sqlite3.connect(DB_NAME) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "DELETE FROM deadlines WHERE user_id = ?",
+            (user_id,)
+        )
+        conn.commit()
