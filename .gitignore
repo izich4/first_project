@@ -20,3 +20,6 @@ Thumbs.db
 # База данных SQLite
 database.db
 test_models.py
+
+# Файлы логов
+*.log
