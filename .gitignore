@@ -11,9 +11,6 @@ __pycache__/
 config.py
 .env
 
-# Локальная база данных пользователя (чтобы личные задачи не летели на GitHub)
-deadlines.json
-
 # Служебные файлы редакторов и ОС
 .vscode/
 .idea/
@@ -22,3 +19,4 @@ Thumbs.db
 
 # База данных SQLite
 database.db
+test_models.py
