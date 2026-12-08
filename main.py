@@ -1,5 +1,6 @@
-from datetime import datetime, date
+from datetime import date
 from keyboards import get_main_menu, get_chat_menu, get_clear_confirm_markup
+from utils import get_today_str, parse_date, get_deadline_status
 import telebot
 from telebot import types
 
@@ -24,11 +25,6 @@ DAILY_CHAT_LIMIT = 5
 chat_mode_users = set()
 
 
-# Текущая дата в формате ГГГГ-ММ-ДД для учета дневных лимитов
-def get_today_str():
-    return datetime.now().strftime("%Y-%m-%d")
-
-
 # Безопасная отправка длинных ответов (лимит Telegram — 4096 символов)
 def send_long_message(chat_id, text, chunk_size=4000, reply_markup=None):
     chunks = [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
@@ -47,35 +43,6 @@ def check_cancel(message):
         )
         return True
     return False
-
-
-# Преобразование строки ДД.ММ.ГГГГ в объект даты (или None при ошибке)
-def parse_date(date_str):
-    try:
-        return datetime.strptime(date_str, "%d.%m.%Y").date()
-    except ValueError:
-        return None
-
-
-# Расчет оставшихся дней и индикатора срочности
-def get_deadline_status(due_date_str):
-    due_date = parse_date(due_date_str)
-    if due_date is None:
-        return "⚠️ Некорректная дата"
-
-    today = datetime.now().date()
-    days_left = (due_date - today).days
-
-    if days_left < 0:
-        return f"⚫ Просрочено на {abs(days_left)} дн."
-    elif days_left == 0:
-        return "🔴 Сдать СЕГОДНЯ!"
-    elif days_left <= 2:
-        return f"🔴 Осталось {days_left} дн."
-    elif days_left <= 7:
-        return f"🟡 Осталось {days_left} дн."
-    else:
-        return f"🟢 Осталось {days_left} дн."
 
 
 # Сортировка, формирование текста списка и Inline-кнопок удаления
