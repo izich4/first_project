@@ -10,15 +10,24 @@ bot = telebot.TeleBot(BOT_TOKEN)
 
 # Функция для создания кнопочного меню внизу экрана
 def get_main_menu():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
     btn_add = types.KeyboardButton("➕ Добавить дедлайн")
     btn_list = types.KeyboardButton("📋 Мои дедлайны")
+    btn_review = types.KeyboardButton("💻 Код-ревью")
     btn_help = types.KeyboardButton("ℹ️ Помощь")
-
-    # В первом ряду будут две кнопки, во втором — одна
     markup.add(btn_add, btn_list)
-    markup.add(btn_help)
+    markup.add(btn_review, btn_help)
     return markup
+
+@bot.message_handler(func=lambda message: message.text == "💻 Код-ревью")
+def code_review_info(message):
+    text = (
+        "💻 Режим предзащитного код-ревью\n\n"
+        "Просто отправь мне файл с исходным кодом (документом, без сжатия).\n"
+        "Поддерживаемые форматы: .py, .cpp, .c, .txt (до 100 КБ).\n\n"
+        "Я проверю код на ошибки, оценю читаемость и подготовлю 3–5 вопросов к устной защите."
+    )
+    bot.send_message(message.chat.id, text)
 
 # Обработчик команды /start
 @bot.message_handler(commands=['start'])
