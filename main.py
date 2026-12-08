@@ -1,6 +1,7 @@
 from datetime import datetime, date
 import telebot
 from telebot import types
+from ai_helper import review_code, solve_task_from_photo
 
 from config import BOT_TOKEN
 from database import init_db, add_deadline, get_user_deadlines, delete_deadline
@@ -19,8 +20,10 @@ def get_main_menu():
     btn_list = types.KeyboardButton("📋 Мои дедлайны")
     btn_review = types.KeyboardButton("💻 Код-ревью")
     btn_help = types.KeyboardButton("ℹ️ Помощь")
+    btn_take_photo = types.KeyboardButton("📸 Разбор по фото")
     markup.add(btn_add, btn_list)
     markup.add(btn_review, btn_help)
+    markup.add(btn_take_photo)
     return markup
 
 
@@ -321,6 +324,48 @@ def handle_code_document(message):
 
     send_long_message(message.chat.id, f"📝 Код-ревью файла «{file_name}»:\n\n{review_result}")
 
+# Инструкция по кнопке «📸 Разбор по фото»
+@bot.message_handler(func=lambda message: message.text == "📸 Разбор по фото")
+def photo_solver_info(message):
+    text = (
+        "📸 Режим пошагового разбора задач по фото\n\n"
+        "Отправь фотографию условия задачи (обычным фото в чат). "
+        "При желании добавь подпись, в чем именно возникла сложность.\n\n"
+        "Я распознаю условие и составлю пошаговый алгоритм решения без выдачи готового ответа."
+    )
+    bot.send_message(message.chat.id, text)
+
+
+# Обработка входящих фотографий задач
+@bot.message_handler(content_types=["photo"])
+def handle_task_photo(message):
+    status_msg = bot.send_message(
+        message.chat.id,
+        "⏳ Разбираю задачу на фото... Это займет несколько секунд."
+    )
+
+    try:
+        # Берем фото максимального качества (последний элемент списка)
+        photo = message.photo[-1]
+        file_info = bot.get_file(photo.file_id)
+        image_bytes = bot.download_file(file_info.file_path)
+    except Exception as error:
+        bot.edit_message_text(
+            f"⚠️ Ошибка загрузки фото из Telegram: {error}",
+            message.chat.id,
+            status_msg.message_id
+        )
+        return
+
+    caption = message.caption or ""
+    result = solve_task_from_photo(image_bytes, caption)
+
+    try:
+        bot.delete_message(message.chat.id, status_msg.message_id)
+    except Exception:
+        pass
+
+    send_long_message(message.chat.id, f"📸 Пошаговый разбор задачи:\n\n{result}")
 
 # Обработчик любого другого текста
 @bot.message_handler(content_types=["text"])
