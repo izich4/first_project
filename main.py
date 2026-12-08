@@ -143,6 +143,39 @@ def send_stats(message):
     )
     bot.send_message(message.chat.id, stats_text, reply_markup=get_main_menu())
 
+# Очистка всех дедлайнов с подтверждением
+@bot.message_handler(commands=["clear"])
+def request_clear_deadlines(message):
+    user_id = message.from_user.id
+    if count_user_deadlines(user_id) == 0:
+        bot.send_message(message.chat.id, "📂 Список дедлайнов и так пуст.", reply_markup=get_main_menu())
+        return
+
+    bot.send_message(
+        message.chat.id,
+        "⚠️ Ты уверен, что хочешь удалить ВСЕ свои дедлайны?",
+        reply_markup=get_clear_confirm_markup()
+    )
+
+
+@bot.callback_query_handler(func=lambda call: call.data in ("confirm_clear", "cancel_clear"))
+def handle_clear_callback(call):
+    if call.data == "confirm_clear":
+        clear_user_deadlines(call.from_user.id)
+        bot.answer_callback_query(call.id, "🗑 Список очищен")
+        bot.edit_message_text(
+            "🗑 Все учебные дедлайны удалены.",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id
+        )
+    else:
+        bot.answer_callback_query(call.id, "Отменено")
+        bot.edit_message_text(
+            "❌ Очистка списка отменена.",
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id
+        )
+
 # Шаг 1: Начало диалога и запрос названия предмета
 @bot.message_handler(func=lambda message: message.text == "➕ Добавить дедлайн")
 def start_add_deadline(message):
