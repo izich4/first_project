@@ -1,16 +1,26 @@
 from datetime import datetime, date
 import telebot
 from telebot import types
-from ai_helper import review_code, solve_task_from_photo
 
 from config import BOT_TOKEN
-from database import init_db, add_deadline, get_user_deadlines, delete_deadline
-from ai_helper import review_code
+from database import (
+    init_db,
+    add_deadline,
+    get_user_deadlines,
+    delete_deadline,
+    get_daily_chat_count,
+    increment_daily_chat_count,
+)
+from ai_helper import review_code, solve_task_from_photo, ask_ai_chat
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
 ALLOWED_EXTENSIONS = (".py", ".cpp", ".c", ".txt")
 MAX_FILE_SIZE_BYTES = 100 * 1024
+DAILY_CHAT_LIMIT = 5
+
+# Пользователи, находящиеся сейчас в режиме обычного чата с ИИ
+chat_mode_users = set()
 
 
 # Главное кнопочное меню
@@ -19,18 +29,33 @@ def get_main_menu():
     btn_add = types.KeyboardButton("➕ Добавить дедлайн")
     btn_list = types.KeyboardButton("📋 Мои дедлайны")
     btn_review = types.KeyboardButton("💻 Код-ревью")
+    btn_photo = types.KeyboardButton("📸 Разбор по фото")
+    btn_chat = types.KeyboardButton("💬 Чат с ИИ")
     btn_help = types.KeyboardButton("ℹ️ Помощь")
-    btn_take_photo = types.KeyboardButton("📸 Разбор по фото")
     markup.add(btn_add, btn_list)
-    markup.add(btn_review, btn_help)
-    markup.add(btn_take_photo)
+    markup.add(btn_review, btn_photo)
+    markup.add(btn_chat, btn_help)
     return markup
 
 
+# Меню внутри режима чата с ИИ
+def get_chat_menu():
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add(types.KeyboardButton("🚪 Выйти из чата"))
+    return markup
+
+
+# Текущая дата в формате ГГГГ-ММ-ДД для учета дневных лимитов
+def get_today_str():
+    return datetime.now().strftime("%Y-%m-%d")
+
+
 # Безопасная отправка длинных ответов (лимит Telegram — 4096 символов)
-def send_long_message(chat_id, text, chunk_size=4000):
-    for start in range(0, len(text), chunk_size):
-        bot.send_message(chat_id, text[start:start + chunk_size])
+def send_long_message(chat_id, text, chunk_size=4000, reply_markup=None):
+    chunks = [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
+    for idx, chunk in enumerate(chunks):
+        markup = reply_markup if idx == len(chunks) - 1 else None
+        bot.send_message(chat_id, chunk, reply_markup=markup)
 
 
 # Проверка команды отмены ввода
@@ -105,11 +130,13 @@ def format_deadlines_list(user_id):
 # Обработчик команды /start
 @bot.message_handler(commands=["start"])
 def send_welcome(message):
+    chat_mode_users.discard(message.from_user.id)
     user_name = message.from_user.first_name
     welcome_text = (
         f"Привет, {user_name}! 👋\n\n"
         "Я StudyPulse — интеллектуальный помощник студента в Telegram.\n"
-        "Я помогаю отслеживать учебные дедлайны и проходить предзащитное код-ревью лабораторных работ.\n\n"
+        "Я помогаю следить за учебными дедлайнами, проверять код лабораторных, "
+        "разбирать задачи по фото и отвечать на вопросы в мини-чате с ИИ.\n\n"
         "Выбери действие на кнопках внизу экрана или нажми «ℹ️ Помощь»."
     )
     bot.send_message(
@@ -123,14 +150,17 @@ def send_welcome(message):
 @bot.message_handler(commands=["help"])
 @bot.message_handler(func=lambda message: message.text == "ℹ️ Помощь")
 def send_help(message):
+    chat_mode_users.discard(message.from_user.id)
     help_text = (
         "ℹ️ Справка по боту StudyPulse:\n\n"
-        "• «➕ Добавить дедлайн» — пошаговое добавление задачи (предмет, описание, дата в формате ДД.ММ.ГГГГ). "
-        "Для отмены ввода отправь /cancel.\n"
-        "• «📋 Мои дедлайны» — список задач по срочности (🔴/🟡/🟢) с закрытием в один клик через кнопки под сообщением.\n"
-        "• «💻 Код-ревью» — отправь файл лабораторной работы (.py, .cpp, .c, .txt до 100 КБ), "
-        "и бот проверит код на ошибки, оценит читаемость и подготовит 3–5 вопросов к устной защите.\n"
-        "• /start — вернуть главное меню, если оно скрылось."
+        "• «➕ Добавить дедлайн» — пошаговое добавление задачи (предмет, описание, дата ДД.ММ.ГГГГ). "
+        "Для отмены отправь /cancel.\n"
+        "• «📋 Мои дедлайны» — список задач по срочности (🔴/🟡/🟢) с закрытием в один клик.\n"
+        "• «💻 Код-ревью» — отправь файл с кодом (.py, .cpp, .c, .txt до 100 КБ) для проверки ошибок "
+        "и получения 3–5 вопросов к защите.\n"
+        "• «📸 Разбор по фото» — отправь фото задачи для пошагового алгоритма решения без списывания.\n"
+        f"• «💬 Чат с ИИ» — свободное общение с нейросетью (лимит: {DAILY_CHAT_LIMIT} запросов в день).\n"
+        "• /start — вернуться в главное меню."
     )
     bot.send_message(message.chat.id, help_text, reply_markup=get_main_menu())
 
@@ -138,6 +168,7 @@ def send_help(message):
 # Шаг 1: Начало диалога и запрос названия предмета
 @bot.message_handler(func=lambda message: message.text == "➕ Добавить дедлайн")
 def start_add_deadline(message):
+    chat_mode_users.discard(message.from_user.id)
     msg = bot.send_message(
         message.chat.id,
         "📚 Шаг 1 из 3. Введи название предмета (или /cancel для отмены):",
@@ -226,11 +257,13 @@ def process_date_step(message, subject, task):
 # Вывод всех задач пользователя с кнопками выполнения
 @bot.message_handler(func=lambda message: message.text == "📋 Мои дедлайны")
 def list_deadlines(message):
+    chat_mode_users.discard(message.from_user.id)
     text, inline_markup = format_deadlines_list(message.from_user.id)
     if not text:
         bot.send_message(
             message.chat.id,
-            "📂 Список дедлайнов пуст. Нажми «➕ Добавить дедлайн», чтобы создать первую запись!"
+            "📂 Список дедлайнов пуст. Нажми «➕ Добавить дедлайн», чтобы создать первую запись!",
+            reply_markup=get_main_menu()
         )
         return
 
@@ -240,13 +273,64 @@ def list_deadlines(message):
 # Инструкция по кнопке «💻 Код-ревью»
 @bot.message_handler(func=lambda message: message.text == "💻 Код-ревью")
 def code_review_info(message):
+    chat_mode_users.discard(message.from_user.id)
     text = (
         "💻 Режим предзащитного код-ревью\n\n"
         "Просто отправь мне файл с исходным кодом (документом, без сжатия).\n"
         "Поддерживаемые форматы: .py, .cpp, .c, .txt (до 100 КБ).\n\n"
         "Я проверю код на ошибки, оценю читаемость и подготовлю 3–5 вопросов к устной защите."
     )
-    bot.send_message(message.chat.id, text)
+    bot.send_message(message.chat.id, text, reply_markup=get_main_menu())
+
+
+# Инструкция по кнопке «📸 Разбор по фото»
+@bot.message_handler(func=lambda message: message.text == "📸 Разбор по фото")
+def photo_solver_info(message):
+    chat_mode_users.discard(message.from_user.id)
+    text = (
+        "📸 Режим пошагового разбора задач по фото\n\n"
+        "Отправь фотографию условия задачи (обычным фото в чат). "
+        "При желании добавь подпись, в чем именно возникла сложность.\n\n"
+        "Я распознаю условие и составлю пошаговый алгоритм решения без выдачи готового ответа."
+    )
+    bot.send_message(message.chat.id, text, reply_markup=get_main_menu())
+
+
+# Вход в режим мини-чата с ИИ
+@bot.message_handler(func=lambda message: message.text == "💬 Чат с ИИ")
+def start_ai_chat(message):
+    user_id = message.from_user.id
+    used = get_daily_chat_count(user_id, get_today_str())
+    remaining = DAILY_CHAT_LIMIT - used
+
+    if remaining <= 0:
+        bot.send_message(
+            message.chat.id,
+            f"⏳ Дневной лимит общения в чате с ИИ ({DAILY_CHAT_LIMIT} запросов) на сегодня исчерпан.\n"
+            "Лимит обновится завтра!",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    chat_mode_users.add(user_id)
+    bot.send_message(
+        message.chat.id,
+        f"💬 Режим чата с ИИ включен!\n"
+        f"📊 Осталось запросов на сегодня: {remaining} из {DAILY_CHAT_LIMIT}.\n\n"
+        "Напиши любой вопрос текстом. Чтобы вернуться в главное меню, нажми «🚪 Выйти из чата».",
+        reply_markup=get_chat_menu()
+    )
+
+
+# Выход из режима чата с ИИ
+@bot.message_handler(func=lambda message: message.text == "🚪 Выйти из чата")
+def exit_ai_chat(message):
+    chat_mode_users.discard(message.from_user.id)
+    bot.send_message(
+        message.chat.id,
+        "👌 Ты вышел из чата с ИИ. Возвращаю главное меню.",
+        reply_markup=get_main_menu()
+    )
 
 
 # Обработка нажатия Inline-кнопки «✅ Выполнить»
@@ -324,19 +408,8 @@ def handle_code_document(message):
 
     send_long_message(message.chat.id, f"📝 Код-ревью файла «{file_name}»:\n\n{review_result}")
 
-# Инструкция по кнопке «📸 Разбор по фото»
-@bot.message_handler(func=lambda message: message.text == "📸 Разбор по фото")
-def photo_solver_info(message):
-    text = (
-        "📸 Режим пошагового разбора задач по фото\n\n"
-        "Отправь фотографию условия задачи (обычным фото в чат). "
-        "При желании добавь подпись, в чем именно возникла сложность.\n\n"
-        "Я распознаю условие и составлю пошаговый алгоритм решения без выдачи готового ответа."
-    )
-    bot.send_message(message.chat.id, text)
 
-
-# Обработка входящих фотографий задач
+# Обработка фотографий задач для пошагового разбора
 @bot.message_handler(content_types=["photo"])
 def handle_task_photo(message):
     status_msg = bot.send_message(
@@ -345,7 +418,6 @@ def handle_task_photo(message):
     )
 
     try:
-        # Берем фото максимального качества (последний элемент списка)
         photo = message.photo[-1]
         file_info = bot.get_file(photo.file_id)
         image_bytes = bot.download_file(file_info.file_path)
@@ -367,14 +439,65 @@ def handle_task_photo(message):
 
     send_long_message(message.chat.id, f"📸 Пошаговый разбор задачи:\n\n{result}")
 
-# Обработчик любого другого текста
+
+# Обработчик текстовых сообщений (мини-чат с ИИ или подсказка главного меню)
 @bot.message_handler(content_types=["text"])
-def handle_unknown_text(message):
-    bot.send_message(
-        message.chat.id,
-        "Пожалуйста, используй кнопки меню внизу экрана или отправь файл с кодом (.py, .cpp, .c, .txt) 🙂",
-        reply_markup=get_main_menu()
-    )
+def handle_text(message):
+    user_id = message.from_user.id
+
+    if user_id not in chat_mode_users:
+        bot.send_message(
+            message.chat.id,
+            "Пожалуйста, используй кнопки меню внизу экрана, отправь файл с кодом или фото задачи 🙂",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    if message.text.strip() == "/cancel":
+        chat_mode_users.discard(user_id)
+        bot.send_message(
+            message.chat.id,
+            "👌 Чат с ИИ закрыт. Возвращаю главное меню.",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    today_str = get_today_str()
+    used = get_daily_chat_count(user_id, today_str)
+    if used >= DAILY_CHAT_LIMIT:
+        chat_mode_users.discard(user_id)
+        bot.send_message(
+            message.chat.id,
+            f"⏳ Дневной лимит ({DAILY_CHAT_LIMIT} запросов) исчерпан. Новые запросы появятся завтра!",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    status_msg = bot.send_message(message.chat.id, "⏳ Думаю над ответом...")
+    success, answer = ask_ai_chat(message.text)
+
+    try:
+        bot.delete_message(message.chat.id, status_msg.message_id)
+    except Exception:
+        pass
+
+    if not success:
+        bot.send_message(message.chat.id, answer, reply_markup=get_chat_menu())
+        return
+
+    increment_daily_chat_count(user_id, today_str)
+    remaining = DAILY_CHAT_LIMIT - (used + 1)
+
+    if remaining > 0:
+        footer = f"\n\n📊 Осталось запросов в чате на сегодня: {remaining} из {DAILY_CHAT_LIMIT}"
+        send_long_message(message.chat.id, answer + footer, reply_markup=get_chat_menu())
+    else:
+        chat_mode_users.discard(user_id)
+        footer = (
+            f"\n\n📊 Лимит на сегодня исчерпан (0 из {DAILY_CHAT_LIMIT}). "
+            "Чат с ИИ закрыт до завтра — возвращаю главное меню."
+        )
+        send_long_message(message.chat.id, answer + footer, reply_markup=get_main_menu())
 
 
 if __name__ == "__main__":
