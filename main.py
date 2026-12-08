@@ -5,6 +5,17 @@ from database import count_user_deadlines, clear_user_deadlines
 import telebot
 from telebot import types
 
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler("bot.log", encoding="utf-8"),
+        logging.StreamHandler()
+    ]
+)
+
 from config import BOT_TOKEN
 from database import (
     init_db,
@@ -524,5 +535,5 @@ def handle_text(message):
 
 if __name__ == "__main__":
     init_db()
-    print("StudyPulse Bot успешно запущен и ждет сообщений...")
+    logging.info("StudyPulse Bot успешно запущен и ждет сообщений...")
     bot.infinity_polling()
