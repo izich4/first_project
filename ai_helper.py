@@ -5,7 +5,8 @@ from config import GEMINI_API_KEY, GEMINI_MODEL
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
-def review_code(code_text, filename):
+def review_code(code_text: str, filename: str) -> str:
+    """Выполняет предзащитное код-ревью файла и формирует 3–5 вопросов к защите."""
     prompt = (
         f"Ты — опытный преподаватель программирования. Студент 1 курса прислал файл «{filename}» "
         "для предзащитного код-ревью.\n"
@@ -26,7 +27,8 @@ def review_code(code_text, filename):
         return f"⚠️ Не удалось выполнить код-ревью: {error}"
 
 
-def solve_task_from_photo(image_bytes, user_caption=""):
+def solve_task_from_photo(image_bytes: bytes, user_caption: str = "") -> str:
+    """Формирует пошаговый алгоритм решения задачи по фото без выдачи готового ответа."""
     extra_note = f"\nУточнение от студента: {user_caption}" if user_caption else ""
     prompt = (
         "Ты — терпеливый ИИ-наставник для студентов технических специальностей.\n"
@@ -52,7 +54,8 @@ def solve_task_from_photo(image_bytes, user_caption=""):
         return f"⚠️ Ошибка при разборе задачи по фото: {error}"
 
 
-def ask_ai_chat(user_message):
+def ask_ai_chat(user_message: str) -> tuple[bool, str]:
+    """Отправляет текстовый вопрос пользователя в ИИ-чат и возвращает (успех, ответ)."""
     prompt = (
         "Ты — дружелюбный ИИ-помощник студента в Telegram-боте StudyPulse. "
         "Отвечай на русском языке понятно, структурированно и по делу.\n\n"
