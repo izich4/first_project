@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from keyboards import get_main_menu, get_chat_menu, get_clear_confirm_markup
 import telebot
 from telebot import types
 
@@ -21,28 +22,6 @@ DAILY_CHAT_LIMIT = 5
 
 # Пользователи, находящиеся сейчас в режиме обычного чата с ИИ
 chat_mode_users = set()
-
-
-# Главное кнопочное меню
-def get_main_menu():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    btn_add = types.KeyboardButton("➕ Добавить дедлайн")
-    btn_list = types.KeyboardButton("📋 Мои дедлайны")
-    btn_review = types.KeyboardButton("💻 Код-ревью")
-    btn_photo = types.KeyboardButton("📸 Разбор по фото")
-    btn_chat = types.KeyboardButton("💬 Чат с ИИ")
-    btn_help = types.KeyboardButton("ℹ️ Помощь")
-    markup.add(btn_add, btn_list)
-    markup.add(btn_review, btn_photo)
-    markup.add(btn_chat, btn_help)
-    return markup
-
-
-# Меню внутри режима чата с ИИ
-def get_chat_menu():
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    markup.add(types.KeyboardButton("🚪 Выйти из чата"))
-    return markup
 
 
 # Текущая дата в формате ГГГГ-ММ-ДД для учета дневных лимитов
